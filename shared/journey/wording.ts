@@ -25,6 +25,11 @@ const DOCUMENT_COPY: Partial<Record<DocumentType, DocumentCopy>> = {
     ask: 'Do you know your National Insurance number?',
     said: 'you do not know your National Insurance number',
     unless: 'If you do know it'
+  },
+  [DocumentType.DWP_BENEFIT]: {
+    ask: 'Do you get Universal Credit or Personal Independence Payment (PIP)?',
+    said: 'you do not get Universal Credit or Personal Independence Payment (PIP)',
+    unless: 'If you do'
   }
 };
 
@@ -94,15 +99,15 @@ const allOf = (items: readonly string[]): string =>
 
 // The checks a way goes through that still need something from the user, by name and in
 // order: "the driving licence check and online banking".
-export const wayChecks = (entry: RouteQuestion): string =>
+export const routeChecks = (entry: RouteQuestion): string =>
   allOf([...new Set(needsOf(entry).map(need => CRI_NAMES[need.criId]))]);
 
 // The name of a way to prove an identity, as a heading or an option.
-export const wayName = (entry: RouteQuestion): string => titled(wayChecks(entry));
+export const routeName = (entry: RouteQuestion): string => titled(routeChecks(entry));
 
 const needed = ({ question }: RouteNeed): string =>
   question.kind === CapabilityQuestionKind.DEVICE ? 'a smartphone' : anyOf(question.documents);
 
 // What the user needs for it. Each thing is needed; within one, any document will do.
-export const wayNeeds = (entry: RouteQuestion): string =>
+export const routeNeeds = (entry: RouteQuestion): string =>
   needsOf(entry).map(needed).join(', and ');

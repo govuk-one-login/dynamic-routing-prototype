@@ -1,38 +1,17 @@
 // The journey as steps: which page the user is on, and what each answer changes outside a
 // batch of questions (see batch.ts for those). Nothing here waits for input, so the same
 // steps drive the terminal and a web server.
-import {
-  Action,
-  AdditionalQuestion,
-  CheckOutcome,
-  CriId,
-  CriOption,
-  DocumentType,
-  EngineResult
-} from '../types';
+import { Action, CheckOutcome, CriId, CriOption, DocumentType, EngineResult } from '../types';
 import { BatchPage, batchPage, BatchStep, startBatch } from './batch';
-import {
-  answerAdditionalQuestion,
-  FailedCheck,
-  recordAttempt,
-  Session
-} from './session';
-import {
-  applyAnswer,
-  applyDocuments,
-  nextTriageStep,
-  toCapabilities,
-  triageFailure,
-  TriageStep
-} from './triage';
+import { FailedCheck, recordAttempt, Session } from './session';
+import { applyAnswer, applyDocuments, nextTriageStep, toCapabilities, TriageStep } from './triage';
 
 export type Page =
   | { kind: 'triage'; step: TriageStep }
   // A batch of the engine's questions: choosing a way, or answering what it needs.
   | BatchPage
-  // A question a CRI wants answered before the user is sent to it.
-  | { kind: 'cri-question'; criId: CriId; question: AdditionalQuestion }
-  | { kind: 'cri'; criId: CriId }
+  // A CRI, with the contra-indicators the user is there to clear and the document to use.
+  | { kind: 'cri'; criId: CriId; mitigates?: string[]; document?: DocumentType }
   // The last check failed and the engine has worked out where to send the user instead.
   // They are told before they go.
   | { kind: 'failed'; failed: FailedCheck; next: CriId }
@@ -55,61 +34,46 @@ export const answerTriage = (session: Session, step: TriageStep, answer: number 
   return { ...session, answers, capabilities: toCapabilities(answers) };
 };
 
-// ---- CRIs the engine offered ----
+// ---- The CRI the engine sends the user to ----
 
-// Walks the CRIs in the engine's order. One with no question of its own is taken straight
-// away; one with a question waits for the user's answer. Running out means every option
-// was declined, and the engine is asked again with those answers recorded.
-export const offer = (session: Session, options: CriOption[]): Session => {
-  const [first] = options;
+// With no CRI to go to, the engine has to be asked what comes next.
+export const offer = (session: Session, option?: CriOption): Session => ({
+  ...session,
+  pending: option
+    ? {
+        criId: option.criId,
+        // The document only matters to the user when they are there to clear something.
+        ...(option.mitigates ? { mitigates: option.mitigates, document: option.document } : {})
+      }
+    : {}
+});
 
-  if (!first) return { ...session, pending: {} };
-
-  return {
-    ...session,
-    pending: first.question ? { options } : { criId: first.criId }
-  };
-};
-
-// Answers the question of the first CRI on offer. Its first answer takes the CRI; any
-// other is recorded and the next CRI is offered.
-export const answerCriQuestion = (session: Session, answer: number): Session => {
-  const [first, ...rest] = session.pending?.options ?? [];
-
-  if (!first) return session;
-
-  const answered = {
-    ...session,
-    capabilities: answerAdditionalQuestion(session.capabilities, first.criId, answer)
-  };
-
-  return answer === 0 ? { ...answered, pending: { criId: first.criId } } : offer(answered, rest);
-};
-
-// The user has been to the CRI and come back. A failed check is kept on the session until
-// they have been told about it.
+// The user has been to the CRI and come back. A failed check, and any contra-indicators the
+// check raised, are kept on the session until they have been told about them.
 export const completeCri = (
   session: Session,
   criId: CriId,
   check: string,
-  outcome: CheckOutcome
+  outcome: CheckOutcome,
+  contraIndicators: string[] = []
 ): Session => {
-  const { failed, ...attempted } = recordAttempt(session, criId);
+  const { failed, raised, ...attempted } = recordAttempt(session, criId);
 
   return {
     ...attempted,
     pending: {},
     ...(outcome === CheckOutcome.PASSED
       ? {}
-      : { failed: { criId, check, tolerated: outcome === CheckOutcome.TOLERATED } })
+      : { failed: { criId, check, tolerated: outcome === CheckOutcome.TOLERATED } }),
+    ...(contraIndicators.length > 0 ? { raised: { criId, contraIndicators } } : {})
   };
 };
 
 // The user has been told they have an identity, and goes on to see what it is made of.
 export const showResult = (session: Session): Session => ({ ...session, pending: { result: true } });
 
-// The user has been told about the failed check and has moved on.
-export const clearFailure = ({ failed, ...session }: Session): Session => session;
+// The user has been told about the failed check, and anything it raised, and has moved on.
+export const clearFailure = ({ failed, raised, ...session }: Session): Session => session;
 
 // ---- Putting it together ----
 
@@ -118,7 +82,7 @@ export const afterBatch = ({ session, result }: BatchStep): Session => {
   if (!result) return session;
   if (result.message !== undefined) return { ...session, pending: { stop: result.message } };
 
-  return result.options ? offer(session, result.options) : { ...session, pending: {} };
+  return offer(session, result.option);
 };
 
 // Takes the engine's answer on board as what the user has to do next.
@@ -131,7 +95,7 @@ export const takeEngineResult = (session: Session, result: EngineResult): Sessio
     case Action.ASK:
       return startBatch(session, result.questions, result.otherwise);
     case Action.REDIRECT:
-      return offer(session, result.options);
+      return offer(session, result.option);
   }
 };
 
@@ -142,9 +106,6 @@ export const currentPage = (session: Session): Page => {
   if (pending.complete) return { kind: 'complete' };
   if (pending.stop !== undefined) return { kind: 'stop', message: pending.stop };
 
-  const failure = triageFailure(session.answers);
-  if (failure) return { kind: 'stop', message: failure };
-
   const step = nextTriageStep(session.answers);
   if (step) return { kind: 'triage', step };
 
@@ -153,12 +114,11 @@ export const currentPage = (session: Session): Page => {
     // page about it: they go straight on.
     return session.failed && !session.failed.tolerated
       ? { kind: 'failed', failed: session.failed, next: pending.criId }
-      : { kind: 'cri', criId: pending.criId };
-  }
-
-  const [option] = pending.options ?? [];
-  if (option?.question) {
-    return { kind: 'cri-question', criId: option.criId, question: option.question };
+      : {
+          kind: 'cri',
+          criId: pending.criId,
+          ...(pending.mitigates ? { mitigates: pending.mitigates, document: pending.document } : {})
+        };
   }
 
   return pending.batch ? batchPage(pending.batch) : { kind: 'ask-engine' };

@@ -9,7 +9,6 @@ import {
 export const NO_CAPABILITIES: UserCapabilities = {
   documents: [],
   documentsNotHeld: [],
-  additionalAnswers: {},
   finalAnswers: { documents: [], device: false }
 };
 

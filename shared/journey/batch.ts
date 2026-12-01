@@ -15,7 +15,7 @@ import { Batch, Session } from './session';
 
 export type BatchPage =
   // Several ways to prove an identity: the user picks one, or none of them.
-  | { kind: 'choose-way'; ways: RouteQuestion[] }
+  | { kind: 'choose-route'; routes: RouteQuestion[] }
   // What one way needs from the user, asked together: a field for each thing.
   | { kind: 'question'; entry: RouteQuestion; fields: QuestionField[] };
 
@@ -32,7 +32,7 @@ export type Answer = boolean | DocumentType[];
 
 // How a batch of questions ended. Neither field means the engine has to be asked again.
 export interface BatchResult {
-  options?: CriOption[];
+  option?: CriOption;
   message?: string;
 }
 
@@ -71,26 +71,37 @@ export const startBatch = (
   otherwise: AskOutcome
 ): Session => withBatch(session, { remaining: questions, otherwise, inEngineOrder: true });
 
+// The questions all run through the same document check, which the user can already use.
+// They are not different ways to prove an identity, only different ways to finish the same
+// one — the security questions or online banking after the passport check — so there is
+// nothing for the user to choose between.
+const finishTheSameRoute = (questions: RouteQuestion[]): boolean => {
+  const [first, ...rest] = questions.map(({ usableDocumentCris = [] }) => usableDocumentCris.join());
+
+  return first !== '' && rest.every(other => other === first);
+};
+
 // The page for a batch: a choice of ways while there are several and none is picked,
-// otherwise the question itself. A way the user has just picked is asked about plainly;
-// one asked directly carries the reminder if it is a second chance.
+// otherwise the question itself. Questions about finishing the same way are not a choice,
+// so they are asked one after another in the engine's order. A way the user has just
+// picked is asked about plainly; one asked directly carries the reminder if it is a second
+// chance.
 export const batchPage = (batch: Batch): BatchPage => {
-  if (batch.chosen === undefined && batch.remaining.length > 1) {
-    return { kind: 'choose-way', ways: batch.remaining };
+  const { chosen, remaining } = batch;
+
+  if (chosen === undefined && remaining.length > 1 && !finishTheSameRoute(remaining)) {
+    return { kind: 'choose-route', routes: remaining };
   }
 
   const entry = entryInHand(batch);
-  const chosen = batch.chosen !== undefined;
 
   return {
     kind: 'question',
     entry,
-    // A way the user has just picked is asked about plainly; one asked directly carries
-    // the reminder if it is a second chance.
     fields: needsOf(entry).map(need => ({
       need,
       title: firstTimePrompt(need),
-      ...(chosen ? {} : { reminder: secondChanceReminder(need) })
+      ...(chosen !== undefined ? {} : { reminder: secondChanceReminder(need) })
     }))
   };
 };
@@ -102,7 +113,7 @@ const endBatch = (session: Session, capabilities: UserCapabilities, result: Batc
 
 // Picks a way from the list. An index past the end is "I cannot use any of these": "no" to
 // every question left, which ends the batch with what the engine sent for that case.
-export const chooseWay = (session: Session, batch: Batch, index: number): BatchStep => {
+export const chooseRoute = (session: Session, batch: Batch, index: number): BatchStep => {
   const { remaining } = batch;
 
   if (index < 0 || index >= remaining.length) {
@@ -151,7 +162,7 @@ export const answerQuestion = (session: Session, batch: Batch, answers: Answer[]
 
   if (given.every(isYes)) {
     return endBatch(session, capabilities, {
-      options: batch.inEngineOrder ? entry.onYes : undefined
+      option: batch.inEngineOrder ? entry.onYes : undefined
     });
   }
 

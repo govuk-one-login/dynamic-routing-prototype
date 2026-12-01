@@ -13,7 +13,7 @@ export enum ScoreType {
 }
 
 export enum LevelOfConfidence {
-  // LOW = 'P1', see policy.ts
+  LOW = 'P1',
   MEDIUM = 'P2',
   HIGH = 'P3'
 }
@@ -30,7 +30,10 @@ export enum DocumentType {
   NATIONAL_IDENTITY_CARD = "National Identity Card",
   BANK_ACCOUNT = "UK bank account",
   ONLINE_BANKING = "Online banking",
-  NATIONAL_INSURANCE_NUMBER = "National Insurance number"
+  NATIONAL_INSURANCE_NUMBER = "National Insurance number",
+  // Not a document, but asked about and held in the same way: something the user either
+  // has or does not, which a CRI needs before they can use it.
+  DWP_BENEFIT = "Universal Credit or PIP"
 }
 
 export enum Residency {
@@ -44,6 +47,7 @@ export enum DeviceAccess {
 }
 
 export interface UserCapabilities {
+  // Where the user lives. No CRI needs it, but the policy can limit a journey by it.
   residency?: Residency;
   device?: DeviceAccess;
   // The documents the user has told us they have.
@@ -51,9 +55,6 @@ export interface UserCapabilities {
   // The documents the user was asked about and said they do not have. A document in
   // neither list has not been asked about yet.
   documentsNotHeld: DocumentType[];
-  // The answer index the user gave to a CRI's own additional question. 0 is the first
-  // answer, which is the one that keeps the CRI in play.
-  additionalAnswers: Partial<Record<CriId, number>>;
   // "No" answers the user has given a second time, which are not asked about again.
   finalAnswers: { documents: DocumentType[]; device: boolean };
 }
@@ -69,18 +70,12 @@ export type CapabilityQuestion =
   | { kind: CapabilityQuestionKind.DOCUMENTS; documents: DocumentType[] }
   | { kind: CapabilityQuestionKind.DEVICE };
 
-// A question a CRI needs answered before it runs, which does not change whether the CRI
-// is the best choice — only whether this user ends up taking it. Answering with the first
-// option keeps the CRI; any other answer rules it out and the next option is tried.
-export interface AdditionalQuestion {
-  question: string;
-  answers: string[];
-}
-
+// The CRI to send the user to, and the document it is planned on where it takes several.
 export interface CriOption {
   criId: CriId;
   document?: DocumentType;
-  question?: AdditionalQuestion;
+  // The contra-indicators the user is being sent there to clear.
+  mitigates?: string[];
 }
 
 // Something a route needs from the user that they have yet to tell us, and the CRI on the
@@ -100,20 +95,18 @@ export interface RouteQuestion extends RouteNeed {
   achieves: string;
   scores: Partial<Record<ScoreType, number>>;
   alsoNeeds?: RouteNeed[];
+  // The document checks on the route that the user can already use, with nothing more to
+  // ask. When every question in a batch has the same ones, the questions are not about
+  // different ways to prove an identity but about how to finish the same one.
+  usableDocumentCris?: CriId[];
+  // The contra-indicators the CRI that needs the answer would clear.
+  mitigates?: string[];
   // Where to send the user if they have everything the route needs. Absent when that
   // depends on which documents they have, and the engine has to be asked again.
-  onYes?: CriOption[];
+  onYes?: CriOption;
 }
 
-export type AskOutcome = { options: CriOption[] } | { message: string };
-
-export enum CriGroup {
-  IDENTITY = 'IDENTITY',
-  DOCUMENT = 'DOCUMENT',
-  ADDRESS = 'ADDRESS',
-  FRAUD = 'FRAUD',
-  VERIFICATION = 'VERIFICATION'
-}
+export type AskOutcome = { option: CriOption } | { message: string };
 
 export enum CriId {
   CLAIMED_IDENTITY = 'claimed-identity',
@@ -128,6 +121,20 @@ export enum CriId {
   BAV = 'bav',
   NINO = 'nino',
   OPEN_BANKING = 'open-banking'
+}
+
+// A contra-indicator a CRI can raise on a credential: a concern about the identity that
+// has nothing to do with its GPG45 scores. One code for each CRI that raises them.
+export enum ContraIndicator {
+  FRAUD = 'CI-FRAUD',
+  APP = 'CI-APP',
+  WEB_PASSPORT = 'CI-WEB-PASSPORT',
+  WEB_DL = 'CI-WEB-DL',
+  F2F = 'CI-F2F',
+  BAV = 'CI-BAV',
+  DWP_KBV = 'CI-DWP-KBV',
+  NINO = 'CI-NINO',
+  OPEN_BANKING = 'CI-OPEN-BANKING'
 }
 
 export interface Evidence {
@@ -150,12 +157,26 @@ export interface CriCheck {
   scores: Partial<Record<ScoreType, number>>;
   biometricVerificationProcessLevel?: number;
   nonFatalFraudFailure?: boolean;
+  // Raised alongside the result. The scores stand as they are: a contra-indicator is
+  // judged separately from them.
+  contraIndicators?: string[];
 }
 
 export interface CriChecks {
-  collects: IdentityData[];
+  collectsIdentityData: IdentityData[];
   successful: CriCheck[];
   failed: CriCheck[];
+}
+
+// A contra-indicator as it stands on the credential that raised it. When a later credential
+// arrives, what it means for this contra-indicator is recorded here: that it cleared it, or
+// that it came from a CRI that could have and did not.
+export interface RaisedContraIndicator {
+  code: string;
+  // The CRI whose check cleared it. Absent while it is outstanding.
+  mitigatedBy?: CriId;
+  // Mitigating CRIs the user has been to since it was raised without clearing it.
+  failedMitigationAttempts?: CriId[];
 }
 
 export interface VerifiableCredential {
@@ -167,7 +188,7 @@ export interface VerifiableCredential {
   biometricVerificationProcessLevel?: number;
   nonFatalFraudFailure?: boolean;
   collected: IdentityData[];
-  contraIndicators: string[];
+  contraIndicators: RaisedContraIndicator[];
 }
 
 // What the engine makes of a credential. A check can fail in a way the policy tolerates:
@@ -181,6 +202,8 @@ export enum CheckOutcome {
 export interface CredentialStore {
   store: (userId: string, credential: VerifiableCredential) => void;
   fetch: (userId: string) => VerifiableCredential[];
+  // Puts these in place of everything held for the user, in the order given.
+  replace: (userId: string, credentials: VerifiableCredential[]) => void;
 }
 
 export interface EngineRequest {
@@ -210,10 +233,7 @@ export enum Action {
 
 export type EngineResult =
   | { action: Action.COMPLETE; message: string }
-  | { action: Action.REDIRECT; options: CriOption[] }
+  | { action: Action.REDIRECT; option: CriOption }
   | { action: Action.ASK; questions: RouteQuestion[]; otherwise: AskOutcome }
   | { action: Action.STOP; message: string };
 
-export interface Engine {
-  processRequest: (request: EngineRequest) => EngineResult;
-}

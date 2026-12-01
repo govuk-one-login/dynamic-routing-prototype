@@ -29,7 +29,7 @@ export const issueCredential = (criId: CriId, option: CheckOption): VerifiableCr
     scores: check.scores,
     biometricVerificationProcessLevel: check.biometricVerificationProcessLevel,
     nonFatalFraudFailure: check.nonFatalFraudFailure,
-    collected: successful ? CRI_CHECKS[criId].collects : [],
-    contraIndicators: []
+    collected: successful ? CRI_CHECKS[criId].collectsIdentityData : [],
+    contraIndicators: (check.contraIndicators ?? []).map(code => ({ code }))
   };
 };

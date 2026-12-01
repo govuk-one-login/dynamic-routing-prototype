@@ -1,8 +1,11 @@
 {
   "scripts": {
     "cli": "npx tsx cli/simulator.ts",
-    "engine": "npx tsx engine/server.ts",
-    "web": "npx tsx core-front/app.ts"
+    "engine": "npx tsx core-back/server.ts",
+    "web": "npx tsx core-front/app.ts",
+    "visualise:record": "npx tsx visualisation/record-scenarios.ts",
+    "debug": "npx tsx --inspect-brk cli/simulator.ts",
+    "test": "npx tsx --test \"core-back/**/*.test.ts\" \"shared/**/*.test.ts\" \"core-front/**/*.test.ts\" \"cli/**/*.test.ts\""
   },
   "devDependencies": {
     "@tsconfig/node22": "^22.0.5",

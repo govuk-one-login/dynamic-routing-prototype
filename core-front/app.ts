@@ -18,9 +18,9 @@ import nunjucks from 'nunjucks';
 import {
   answerPage,
   askEngine,
-  createEngineClient,
+  createCoreBackClient,
   currentPage,
-  EngineClient,
+  CoreBackClient,
   Exchange,
   failureNotice,
   LEVELS,
@@ -45,10 +45,10 @@ declare module 'express-session' {
 }
 
 export interface AppOptions {
-  engine?: EngineClient;
+  engine?: CoreBackClient;
 }
 
-export const createApp = ({ engine = createEngineClient() }: AppOptions = {}): Express => {
+export const createApp = ({ engine = createCoreBackClient() }: AppOptions = {}): Express => {
   const app = express();
 
   const views = nunjucks.configure([path.join(__dirname, 'views'), GOVUK_FRONTEND, ONE_LOGIN], {
@@ -135,7 +135,7 @@ export const createApp = ({ engine = createEngineClient() }: AppOptions = {}): E
     render(response, viewOf(page), {
       journey,
       exchange,
-      notice: failureNotice(page, journey.failed)
+      notice: failureNotice(page, journey.failed, journey.raised)
     });
   });
 
@@ -165,7 +165,7 @@ export const createApp = ({ engine = createEngineClient() }: AppOptions = {}): E
         exchange,
         error: parsed.error,
         fieldErrors: parsed.fieldErrors,
-        notice: failureNotice(page, journey.failed)
+        notice: failureNotice(page, journey.failed, journey.raised)
       });
       return;
     }

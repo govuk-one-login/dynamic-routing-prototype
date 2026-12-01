@@ -21,6 +21,7 @@
     .app-tag--stub { color: #0b0c0c !important; background-color: #ffdd00 !important; }
     .app-tag--passed { background-color: #00703c !important; }
     .app-tag--failed { background-color: #d4351c !important; }
+    .app-tag--ci { background-color: #4c2c92 !important; }
     .app-engine-view pre { font-size: 14px; line-height: 1.4; overflow-x: auto; background: #f3f2f1; padding: 10px; }
   </style>
 {% endblock %}
@@ -36,7 +37,7 @@
 {% block beforeContent %}
   {{ govukPhaseBanner({
     tag: { text: "Prototype" },
-    text: "This is a prototype of dynamic routing."
+    text: "This is a prototype of dynamic routing. It is not a real service."
   }) }}
 {% endblock %}
 

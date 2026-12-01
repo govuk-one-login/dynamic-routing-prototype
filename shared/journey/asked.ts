@@ -50,6 +50,8 @@ export interface StubResult {
   passed: boolean;
   outcome: string;
   detail: string;
+  // The contra-indicators this result raises.
+  contraIndicators: string[];
 }
 
 // The page that stands in for a credential issuer.

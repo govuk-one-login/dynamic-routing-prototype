@@ -77,7 +77,11 @@ export const answerOn = async (
 
       const index = await prompter.one(
         heading([asked.question, asked.hint]),
-        asked.results.map(result => `${result.outcome} — ${result.label} (${result.detail})`)
+        asked.results.map(
+          result =>
+            `${result.outcome} — ${result.label} (${result.detail})` +
+            (result.contraIndicators.length > 0 ? ` [raises ${result.contraIndicators.join(', ')}]` : '')
+        )
       );
 
       return { index };
