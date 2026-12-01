@@ -1,7 +1,7 @@
 import {
   AskOutcome,
   CriId,
-  CriOption,
+  DocumentType,
   LevelOfConfidence,
   RouteQuestion,
   UserCapabilities
@@ -26,10 +26,12 @@ export interface Batch {
 // to be asked what comes next.
 export interface Pending {
   batch?: Batch;
-  // CRIs the engine offered, each with a question of its own to put to the user first.
-  options?: CriOption[];
   // The CRI the user is being sent to.
   criId?: CriId;
+  // The contra-indicators they are being sent there to clear, and the document the engine
+  // planned the visit on — the one that has to be used when only one will clear them.
+  mitigates?: string[];
+  document?: DocumentType;
   // The engine says the identity has been reached.
   complete?: boolean;
   // The user has been told so, and has gone on to see what the identity is made of.
@@ -46,6 +48,12 @@ export interface FailedCheck {
   tolerated: boolean;
 }
 
+// A check that came back with contra-indicators, which the user has yet to be told about.
+export interface RaisedConcern {
+  criId: CriId;
+  contraIndicators: string[];
+}
+
 export interface Session {
   userId: string;
   requiredLevelOfConfidence: LevelOfConfidence;
@@ -54,6 +62,7 @@ export interface Session {
   attempted: CriId[];
   pending?: Pending;
   failed?: FailedCheck;
+  raised?: RaisedConcern;
 }
 
 export const startSession = (
@@ -72,13 +81,4 @@ export const recordAttempt = (session: Session, criId: CriId): Session => ({
   attempted: session.attempted.includes(criId)
     ? [...session.attempted]
     : [...session.attempted, criId]
-});
-
-export const answerAdditionalQuestion = (
-  capabilities: UserCapabilities,
-  criId: CriId,
-  answer: number
-): UserCapabilities => ({
-  ...capabilities,
-  additionalAnswers: { ...capabilities.additionalAnswers, [criId]: answer }
 });

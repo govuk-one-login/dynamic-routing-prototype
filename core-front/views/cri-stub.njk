@@ -32,6 +32,9 @@
         classes: "app-tag--passed" if item.passed else "app-tag--failed"
       }) }}
       {{ item.label }}
+      {% for contraIndicator in item.contraIndicators %}
+        {{ govukTag({ text: contraIndicator, classes: "app-tag--ci" }) }}
+      {% endfor %}
     {% endset %}
     {% set items = (items.push({ value: item.value, html: label, hint: { text: item.detail } }), items) %}
   {% endfor %}

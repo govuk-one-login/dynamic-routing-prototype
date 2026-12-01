@@ -2,13 +2,12 @@
 // ask the engine what comes next, and apply what the user answered to their session.
 import { CheckOutcome, EngineRequest, EngineResult } from '../types';
 import { Submitted } from './asked';
-import { answerQuestion, chooseWay } from './batch';
+import { answerQuestion, chooseRoute } from './batch';
 import { checkOptions, issueCredential } from './cri-stub';
-import { EngineClient } from './engine-client';
+import { CoreBackClient } from './core-back-client';
 import { Session } from './session';
 import {
   afterBatch,
-  answerCriQuestion,
   answerTriage,
   clearFailure,
   completeCri,
@@ -29,7 +28,7 @@ const engineRequest = (session: Session): EngineRequest => ({
   attempted: session.attempted
 });
 
-export const askEngine = async (session: Session, engine: EngineClient): Promise<Exchange> => {
+export const askEngine = async (session: Session, engine: CoreBackClient): Promise<Exchange> => {
   const request = engineRequest(session);
 
   return { request, result: await engine.nextStep(request) };
@@ -41,7 +40,7 @@ const apply = async (
   session: Session,
   page: Page,
   submitted: Submitted,
-  engine: EngineClient
+  engine: CoreBackClient
 ): Promise<Session> => {
   const batch = session.pending?.batch;
 
@@ -53,8 +52,8 @@ const apply = async (
         'documents' in submitted ? submitted.documents : indexFrom(submitted)
       );
 
-    case 'choose-way':
-      return batch ? afterBatch(chooseWay(session, batch, indexFrom(submitted))) : session;
+    case 'choose-route':
+      return batch ? afterBatch(chooseRoute(session, batch, indexFrom(submitted))) : session;
 
     case 'question': {
       if (!batch) return session;
@@ -68,18 +67,21 @@ const apply = async (
       return afterBatch(answerQuestion(session, batch, answers));
     }
 
-    case 'cri-question':
-      return answerCriQuestion(session, indexFrom(submitted));
-
     // Coming back from a CRI stores its credential with the engine first, so the engine
     // sees it when it is next asked. The engine says what it makes of the check.
     case 'cri': {
       const option = checkOptions(page.criId)[indexFrom(submitted)];
       const credential = issueCredential(page.criId, option);
-      const { outcome } = await engine.storeCredential(session.userId, credential);
+      const { outcome, raised } = await engine.storeCredential(session.userId, credential);
 
       // An engine that does not say is taken to mean the check passed.
-      return completeCri(session, page.criId, credential.check, outcome ?? CheckOutcome.PASSED);
+      return completeCri(
+        session,
+        page.criId,
+        credential.check,
+        outcome ?? CheckOutcome.PASSED,
+        raised ??credential.contraIndicators.map(({ code }) => code)
+      );
     }
 
     case 'complete':
@@ -96,7 +98,7 @@ export const answerPage = async (
   session: Session,
   page: Page,
   submitted: Submitted,
-  engine: EngineClient
+  engine: CoreBackClient
 ): Promise<Session> => {
   const answered = await apply(session, page, submitted, engine);
 

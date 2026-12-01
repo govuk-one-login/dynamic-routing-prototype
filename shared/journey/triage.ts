@@ -1,13 +1,9 @@
 import { answerDocuments, NO_CAPABILITIES } from '../capabilities';
 import { DeviceAccess, DocumentType, Residency, UserCapabilities } from '../types';
 import {
-  BIOMETRIC_PASSPORT,
-  CANNOT_PROVE_IDENTITY,
   DocumentsQuestion,
   haveAccessToCompatiblePhone,
-  haveBiometricPassport,
   liveInUk,
-  needBiometricPassport,
   Question,
   whichAlternativePhotoId,
   whichBankAccess,
@@ -16,15 +12,13 @@ import {
 
 export interface TriageAnswers {
   livesInUk?: boolean;
-  hasBiometricPassport?: boolean;
-  useBiometricPassport?: boolean;
   photoIds?: DocumentType[];
   hasCompatiblePhone?: boolean;
   bankAccess?: DocumentType[];
   alternativePhotoIds?: DocumentType[];
 }
 
-type ChoiceKey = 'livesInUk' | 'hasBiometricPassport' | 'useBiometricPassport' | 'hasCompatiblePhone';
+type ChoiceKey = 'livesInUk' | 'hasCompatiblePhone';
 type DocumentsKey = 'photoIds' | 'bankAccess' | 'alternativePhotoIds';
 
 // A step answered by picking one option.
@@ -78,11 +72,8 @@ const documents = (
   askWhen
 });
 
-const livesInUk = (a: TriageAnswers) => a.livesInUk === true;
-const livesAbroad = (a: TriageAnswers) => a.livesInUk === false;
 const hasPhotoId = (a: TriageAnswers) => a.photoIds !== undefined && a.photoIds.length > 0;
 const hasNoPhotoId = (a: TriageAnswers) => a.photoIds !== undefined && a.photoIds.length === 0;
-
 
 // The photo ID a web check accepts. Anything else on the photo ID page needs the app.
 const WEB_CHECK_PHOTO_IDS = [DocumentType.UK_PASSPORT, DocumentType.UK_DRIVING_LICENCE];
@@ -98,26 +89,15 @@ const appAndWebRuledOut = (a: TriageAnswers) =>
 
 const bankRuledOut = (a: TriageAnswers) => a.bankAccess !== undefined && a.bankAccess.length === 0;
 
-// Someone abroad who says they have no biometric passport is shown a page telling them
-// one is required, where they can either say they will use one after all or give up. So
-// anyone abroad still in the journey has a biometric passport.
-const hasBiometricPassport = (a: TriageAnswers) =>
-  a.hasBiometricPassport === true || a.useBiometricPassport === true;
+// Someone abroad can only use the app, so there is nothing to gain from asking them about
+// their bank or the Post Office. Where they live is asked first, as the engine can only
+// hold a journey to the app once it knows.
+const livesInUk = (a: TriageAnswers) => a.livesInUk === true;
 
 const TRIAGE_FLOW: TriageStep[] = [
   choice('livesInUk', liveInUk, () => true),
-  choice('hasBiometricPassport', haveBiometricPassport, livesAbroad),
-  choice(
-    'useBiometricPassport',
-    needBiometricPassport,
-    a => livesAbroad(a) && a.hasBiometricPassport === false
-  ),
-  documents('photoIds', whichPhotoId, livesInUk),
-  choice(
-    'hasCompatiblePhone',
-    haveAccessToCompatiblePhone,
-    a => (livesInUk(a) && hasPhotoId(a)) || (livesAbroad(a) && hasBiometricPassport(a))
-  ),
+  documents('photoIds', whichPhotoId, () => true),
+  choice('hasCompatiblePhone', haveAccessToCompatiblePhone, hasPhotoId),
   documents('bankAccess', whichBankAccess, a => livesInUk(a) && appAndWebRuledOut(a)),
   documents(
     'alternativePhotoIds',
@@ -128,9 +108,6 @@ const TRIAGE_FLOW: TriageStep[] = [
 
 export const nextTriageStep = (answers: TriageAnswers): TriageStep | undefined =>
   TRIAGE_FLOW.find(step => step.askWhen(answers) && answers[step.id] === undefined);
-
-export const triageFailure = (answers: TriageAnswers): string | undefined =>
-  answers.useBiometricPassport === false ? CANNOT_PROVE_IDENTITY : undefined;
 
 export const applyAnswer = (
   answers: TriageAnswers,
@@ -174,12 +151,6 @@ const documentAnswers = (
   }
   if (answers.alternativePhotoIds !== undefined) {
     answered.push({ asked: whichAlternativePhotoId.documents, held: answers.alternativePhotoIds });
-  }
-  if (answers.hasBiometricPassport !== undefined || answers.useBiometricPassport !== undefined) {
-    answered.push({
-      asked: [BIOMETRIC_PASSPORT],
-      held: hasBiometricPassport(answers) ? [BIOMETRIC_PASSPORT] : []
-    });
   }
 
   return answered;

@@ -1,4 +1,8 @@
 {
   "extends": "@tsconfig/node22/tsconfig.json",
-  "include": ["engine/**/*", "cli/**/*", "core-front/**/*", "shared/**/*"]
+  "compilerOptions": {
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["core-back/**/*", "cli/**/*", "core-front/**/*", "shared/**/*", "visualisation/**/*"]
 }

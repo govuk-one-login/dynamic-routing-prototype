@@ -14,9 +14,9 @@ import {
 import { hasSeveralDocuments } from './batch';
 import { checkOptions } from './cri-stub';
 import { CRI_LABELS, CRI_NAMES, titled } from './labels';
-import { CANNOT_USE_ANY, HOW_TO_PROVE_IDENTITY, wayChecks, wayName, wayNeeds } from './wording';
+import { CANNOT_USE_ANY, HOW_TO_PROVE_IDENTITY, routeChecks, routeName, routeNeeds } from './wording';
 import { NONE_OF_THE_ABOVE } from './questions';
-import { FailedCheck } from './session';
+import { FailedCheck, RaisedConcern } from './session';
 import { Page } from './steps';
 
 const SELECT_ALL = 'Select all that apply.';
@@ -64,17 +64,28 @@ export const LEVEL_QUESTION: AskedChoice = {
   options: LEVELS.map(level => ({ label: level }))
 };
 
-const stub = (criId: CriId): AskedStub => ({
+// Why the user is at a CRI when they are there to clear a contra-indicator: what it clears,
+// and the document the engine planned on, which is the one to pick a result for.
+const mitigationFacts = (mitigates?: string[], document?: DocumentType): [string, string][] =>
+  mitigates === undefined
+    ? []
+    : [
+        ['Here to clear', mitigates.join(', ')],
+        ...(document ? ([['Document to use', document]] as [string, string][]) : [])
+      ];
+
+const stub = (criId: CriId, mitigates?: string[], document?: DocumentType): AskedStub => ({
   kind: 'stub',
   tag: 'CRI stub',
-  banner: 'You have left IPV Core. This page stands in for a credential issuer.',
+  banner: 'You have left GOV.UK One Login. This page stands in for a credential issuer.',
   caption: 'Credential issuer',
   title: criTitle(criId),
   criId,
   facts: [
     ['CRI', criId],
     ['What the user does there', CRI_LABELS[criId]],
-    ['Identity data it collects', CRI_CHECKS[criId].collects.join(', ') || 'Nothing']
+    ['Identity data it collects', CRI_CHECKS[criId].collectsIdentityData.join(', ') || 'Nothing'],
+    ...mitigationFacts(mitigates, document)
   ],
   question: 'Which result should this check return?',
   hint: 'The result you pick is stored as the credential, then the engine is asked what comes next.',
@@ -82,7 +93,8 @@ const stub = (criId: CriId): AskedStub => ({
     label: check.label,
     passed: successful,
     outcome: successful ? 'Passed' : 'Failed',
-    detail: [check.document, scoreLine(resolveScores(check))].filter(Boolean).join(' · ')
+    detail: [check.document, scoreLine(resolveScores(check))].filter(Boolean).join(' · '),
+    contraIndicators: check.contraIndicators ?? []
   })),
   button: 'Return this result'
 });
@@ -101,17 +113,17 @@ export const askedOn = (page: Page): Asked => {
             options: page.step.options.map(option => ({ label: option.label }))
           };
 
-    case 'choose-way':
+    case 'choose-route':
       return {
         kind: 'choice',
         title: HOW_TO_PROVE_IDENTITY,
-        options: page.ways.map(way => ({
-          label: wayName(way),
+        options: page.routes.map(route => ({
+          label: routeName(route),
           // "Online banking — you need: online banking" says nothing twice.
           hint:
-            wayNeeds(way).toLowerCase() === wayName(way).toLowerCase()
+            routeNeeds(route).toLowerCase() === routeName(route).toLowerCase()
               ? undefined
-              : `You need: ${wayNeeds(way)}`
+              : `You need: ${routeNeeds(route)}`
         })),
         lastResort: { label: CANNOT_USE_ANY }
       };
@@ -129,21 +141,14 @@ export const askedOn = (page: Page): Asked => {
         ? questions[0]
         : {
             kind: 'together',
-            title: `To use ${wayChecks(page.entry)}, tell us what you have`,
+            title: `To use ${routeChecks(page.entry)}, tell us what you have`,
             intro: 'You need all of these to prove your identity this way.',
             questions
           };
     }
 
-    case 'cri-question':
-      return {
-        kind: 'choice',
-        title: page.question.question,
-        options: page.question.answers.map(label => ({ label }))
-      };
-
     case 'cri':
-      return stub(page.criId);
+      return stub(page.criId, page.mitigates, page.document);
 
     case 'failed':
       return {
@@ -186,10 +191,29 @@ const CHECK_NOT_COMPLETED = 'We could not complete a fraud check for you.';
 
 // A line for the top of the page the user lands on after a failed check, when that page is
 // not the one about the failure itself. Nothing to say once they have an identity anyway.
-export const failureNotice = (page: Page, failed?: FailedCheck): string | undefined => {
-  if (!failed || page.kind === 'failed' || page.kind === 'complete' || page.kind === 'result') {
+export const failureNotice = (
+  page: Page,
+  failed?: FailedCheck,
+  raised?: RaisedConcern
+): string | undefined => {
+  if (page.kind === 'failed' || page.kind === 'complete' || page.kind === 'result') {
     return undefined;
   }
+
+  // A contra-indicator is the more pressing news: it decides what the user has to do next,
+  // whether or not the check that raised it passed.
+  if (raised) {
+    const name = CRI_NAMES[raised.criId];
+    const concern =
+      `${name.charAt(0).toUpperCase()}${name.slice(1)} raised a concern about your identity ` +
+      `(${raised.contraIndicators.join(', ')}).`;
+
+    return page.kind === 'stop'
+      ? concern
+      : `${concern} To continue, we need to check your identity another way.`;
+  }
+
+  if (!failed) return undefined;
 
   // A check that could not be completed is not the user's doing, and says nothing about
   // whether their identity was confirmed.

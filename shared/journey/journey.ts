@@ -6,7 +6,7 @@ export * from './ask';
 export * from './asked';
 export * from './batch';
 export * from './cri-stub';
-export * from './engine-client';
+export * from './core-back-client';
 export * from './labels';
 export * from './wording';
 export * from './session';

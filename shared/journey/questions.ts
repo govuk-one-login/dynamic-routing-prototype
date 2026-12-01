@@ -23,14 +23,6 @@ export const liveInUk: Question = {
   answers: ['In the UK', 'In another country']
 };
 
-export const BIOMETRIC_PASSPORT = DocumentType.NON_UK_PASSPORT_WITH_BIOMETRIC_CHIP;
-
-export const haveBiometricPassport: Question = {
-  question: 'Do you have a passport with a biometric chip?',
-  hint: 'A biometric passport has a small gold camera symbol on the front cover.',
-  answers: ['Yes', 'No']
-};
-
 export const whichPhotoId: DocumentsQuestion = {
   question: 'Which of these types of photo ID do you have?',
   hint: 'The photo ID must be in date.',
@@ -63,12 +55,3 @@ export const haveAccessToCompatiblePhone: Question = {
   hint: 'An iPhone or Android phone that can run the GOV.UK One Login app.',
   answers: ['Yes', 'No']
 };
-
-export const needBiometricPassport: Question = {
-  question: 'You need a passport with a biometric chip to prove your identity from outside the UK',
-  hint: 'Without one, you cannot continue.',
-  answers: ['I have one and will use it', 'I do not have one']
-};
-
-export const CANNOT_PROVE_IDENTITY =
-  'You cannot prove your identity from outside the UK without a passport with a biometric chip.';
